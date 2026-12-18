@@ -7,6 +7,7 @@ let db = null;
 let SQL = null;
 
 function getDbPath() {
+  if (process.env.EPOS_DB_PATH) return process.env.EPOS_DB_PATH;
   try {
     const { app } = require('electron');
     return path.join(app.getPath('userData'), 'database.sqlite');
@@ -22,7 +23,9 @@ function saveDb() {
   const dbPath = getDbPath();
   const dir = path.dirname(dbPath);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(dbPath, buffer);
+  const tmpPath = `${dbPath}.tmp`;
+  fs.writeFileSync(tmpPath, buffer);
+  fs.renameSync(tmpPath, dbPath);
 }
 
 // Auto-save every 30 seconds
@@ -551,12 +554,33 @@ function initializeDatabase() {
     }
   } catch (e) { console.error("Migration error moving purchase_items to batches:", e); }
 
+  // Ensure session_expires_at on users
+  try {
+    const uInfo = dbAll("PRAGMA table_info(users)");
+    if (!uInfo.some(c => c.name === 'session_expires_at')) {
+      dbExec(`ALTER TABLE users ADD COLUMN session_expires_at TEXT`);
+    }
+  } catch (e) { console.error("Migration error adding session_expires_at:", e); }
+
+  // Ensure is_active on products for safe soft-delete
+  try {
+    const prodInfo = dbAll("PRAGMA table_info(products)");
+    if (!prodInfo.some(c => c.name === 'is_active')) {
+      dbExec(`ALTER TABLE products ADD COLUMN is_active INTEGER DEFAULT 1`);
+    }
+  } catch (e) { console.error("Migration error adding is_active to products:", e); }
+
   // --- Indexes for High Performance ---
   dbExec(`CREATE INDEX IF NOT EXISTS idx_products_name ON products(name)`);
   dbExec(`CREATE INDEX IF NOT EXISTS idx_products_barcode ON products(barcode)`);
   dbExec(`CREATE INDEX IF NOT EXISTS idx_sales_date ON sales(date)`);
   dbExec(`CREATE INDEX IF NOT EXISTS idx_sales_customer_id ON sales(customer_id)`);
   dbExec(`CREATE INDEX IF NOT EXISTS idx_customers_name ON customers(name)`);
+  dbExec(`CREATE INDEX IF NOT EXISTS idx_batches_product_expiry ON batches(product_id, expiry_date)`);
+  dbExec(`CREATE INDEX IF NOT EXISTS idx_sale_items_sale_id ON sale_items(sale_id)`);
+  dbExec(`CREATE INDEX IF NOT EXISTS idx_sale_item_batches_sale_item_id ON sale_item_batches(sale_item_id)`);
+  dbExec(`CREATE INDEX IF NOT EXISTS idx_stock_movements_product_date ON stock_movements(product_id, created_at)`);
+  dbExec(`CREATE INDEX IF NOT EXISTS idx_expenses_date ON expenses(date)`);
 }
 
 function closeDatabase() {

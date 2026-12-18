@@ -73,7 +73,7 @@ export default function PurchaseForm() {
                 items: validItems
             });
             addToast('Purchase Invoice saved successfully. Inventory updated!', 'success');
-            navigate('/purchases');
+            navigate('/finances');
         } catch (err) {
             addToast(err.message || 'Failed to save purchase invoice', 'error');
         } finally {
@@ -92,7 +92,7 @@ export default function PurchaseForm() {
                     <h1 className="text-2xl font-bold text-gray-900 dark:text-white tracking-tight">Record Purchase Invoice</h1>
                     <p className="text-sm text-gray-400 mt-0.5">Log incoming stock from a supplier to update inventory and ledgers.</p>
                 </div>
-                <button onClick={() => navigate('/purchases')} className="text-sm text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 font-medium px-4 py-2">Cancel</button>
+                <button onClick={() => navigate('/finances')} className="text-sm text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 font-medium px-4 py-2">Cancel</button>
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-6">

@@ -1,25 +1,31 @@
 const crypto = require('crypto');
 const os = require('os');
 
-// Unique secret to bind keys
-const SECRET = 'EPOS_PHARMA_OFFLINE_SECRET_2026';
+// Ed25519 Public Key ONLY (safe to ship inside Electron app.asar)
+// Private signing key resides exclusively in the vendor's offline key generator.
+const PUBLIC_KEY_PEM = `-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEAkdxVpTWODiUEJfpz+kM+p8iOydhkvQv0ED8YkeaNe7A=
+-----END PUBLIC KEY-----`;
+
+const KEY_PREFIX = 'EPOS1-';
 
 function getMachineId() {
     const cpus = os.cpus();
     const networkInterfaces = os.networkInterfaces();
 
-    // Attempt to safely grab a MAC address
-    let mac = 'UNKNOWN_MAC';
-    for (const key in networkInterfaces) {
-        const iface = networkInterfaces[key].find(i => !i.internal && i.mac && i.mac !== '00:00:00:00:00:00');
-        if (iface) {
-            mac = iface.mac;
-            break;
+    // Collect non-internal MAC addresses deterministically (sorted)
+    const macs = [];
+    for (const key of Object.keys(networkInterfaces).sort()) {
+        for (const iface of networkInterfaces[key] || []) {
+            if (!iface.internal && iface.mac && iface.mac !== '00:00:00:00:00:00') {
+                macs.push(iface.mac.toLowerCase());
+            }
         }
     }
+    const mac = macs.length > 0 ? [...new Set(macs)].sort()[0] : 'UNKNOWN_MAC';
 
     const raw = JSON.stringify({
-        cpus: cpus[0]?.model,
+        cpus: cpus[0]?.model || 'UNKNOWN_CPU',
         mac,
         hostname: os.hostname(),
         platform: os.platform(),
@@ -31,16 +37,23 @@ function getMachineId() {
     return `EPOS-${hash.substring(0, 4)}-${hash.substring(4, 8)}-${hash.substring(8, 12)}-${hash.substring(12, 16)}`;
 }
 
-function generateLicenseKey(machineId) {
-    // Generate the license key based on the machine ID + SECRET
-    const hash = crypto.createHash('sha256').update(machineId + SECRET).digest('hex').toUpperCase();
-    return `XJ29-${hash.substring(0, 4)}-${hash.substring(4, 8)}-${hash.substring(8, 12)}`;
-}
-
 function validateLicenseKey(machineId, licenseKey) {
-    if (!licenseKey) return false;
-    const expected = generateLicenseKey(machineId);
-    return licenseKey === expected;
+    if (!machineId || !licenseKey || typeof licenseKey !== 'string') return false;
+    const trimmed = licenseKey.trim();
+    if (!trimmed.startsWith(KEY_PREFIX)) return false;
+
+    const sigB64Url = trimmed.slice(KEY_PREFIX.length);
+    if (!sigB64Url) return false;
+
+    try {
+        const signature = Buffer.from(sigB64Url, 'base64url');
+        if (signature.length !== 64) return false;
+
+        const payload = Buffer.from(String(machineId).trim().toUpperCase(), 'utf8');
+        return crypto.verify(null, payload, PUBLIC_KEY_PEM, signature);
+    } catch {
+        return false;
+    }
 }
 
-module.exports = { getMachineId, generateLicenseKey, validateLicenseKey };
+module.exports = { getMachineId, validateLicenseKey };

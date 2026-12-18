@@ -49,6 +49,19 @@ function App() {
 
     useEffect(() => { checkSession(); }, []);
 
+    useEffect(() => {
+        const onUnauth = () => { removeToken(); setAuthed(false); setCurrentUser(null); };
+        const onTrialExpired = () => {
+            api.getTrial().then(t => { if (t?.trial_expired && !t?.is_licensed) setTrialLock(t); }).catch(() => { });
+        };
+        window.addEventListener('epos:unauthorized', onUnauth);
+        window.addEventListener('epos:trial-expired', onTrialExpired);
+        return () => {
+            window.removeEventListener('epos:unauthorized', onUnauth);
+            window.removeEventListener('epos:trial-expired', onTrialExpired);
+        };
+    }, []);
+
     async function checkSession() {
         try {
             const st = await api.getSetupStatus();
@@ -75,8 +88,16 @@ function App() {
         setChecking(false);
     }
 
-    function handleLogin(data) {
+    async function handleLogin(data) {
         setToken(data.token); setUser(data.user); setCurrentUser(data.user); setAuthed(true);
+        try {
+            const t = await api.getTrial();
+            if (t?.trial_expired && !t?.is_licensed) {
+                setTrialLock(t);
+            } else {
+                setTrialLock(null);
+            }
+        } catch { }
     }
 
     function handleLogout() {
@@ -133,7 +154,7 @@ function App() {
 
                     <form onSubmit={async (e) => {
                         e.preventDefault();
-                        const key = e.target.key.value.trim().toUpperCase();
+                        const key = e.target.key.value.trim();
                         if (!key) return alert("Please enter a license key.");
                         try {
                             const btn = e.target.btn;
@@ -141,11 +162,11 @@ function App() {
                             await api.activateLicense(key);
                             window.location.reload();
                         } catch (err) {
-                            alert(err.message || "Invalid architecture activation key.");
+                            alert(err.message || "Invalid license activation key.");
                             e.target.btn.disabled = false; e.target.btn.innerText = "Activate License";
                         }
                     }}>
-                        <input name="key" type="text" placeholder="XJ29-XXXX-XXXX-XXXX" className="w-full px-4 py-3 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-xl font-mono text-center tracking-widest text-gray-900 dark:text-white outline-none focus:border-sea-500 focus:ring-2 focus:ring-sea-500/20 mb-4 uppercase" />
+                        <input name="key" type="text" placeholder="EPOS1-..." maxLength={120} className="w-full px-4 py-3 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-xl font-mono text-center text-xs tracking-wide text-gray-900 dark:text-white outline-none focus:border-sea-500 focus:ring-2 focus:ring-sea-500/20 mb-4" />
                         <button name="btn" type="submit" className="w-full py-3.5 bg-gradient-to-r from-sea-500 to-sea-700 hover:from-sea-600 hover:to-sea-800 text-white rounded-xl font-bold shadow-lg shadow-sea-500/30 transition-all hover:-translate-y-0.5">Activate License</button>
                     </form>
                     <button onClick={handleLogout} className="mt-6 text-sm text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 font-medium">Switch User / Logout</button>
@@ -232,6 +253,7 @@ function App() {
                                     <Route path="/" element={<Dashboard />} />
                                     <Route path="/suppliers" element={<Suppliers />} />
                                     <Route path="/finances" element={<Outgoings />} />
+                                    <Route path="/purchases" element={<Navigate to="/finances" replace />} />
                                     <Route path="/purchases/new" element={<PurchaseForm />} />
                                     <Route path="/reports" element={<Reports />} />
                                 </>
@@ -243,8 +265,8 @@ function App() {
                             <Route path="/pos" element={<POS />} />
                             <Route path="/customers" element={<Customers />} />
 
-                            {/* Fallback route dependent on role */}
-                            <Route path="*" element={<Navigate to={user?.role === 'cashier' ? '/pos' : '/'} replace />} />
+                            {/* Fallback route dependent on role (prevents infinite loop for staff/cashier) */}
+                            <Route path="*" element={<Navigate to={(user?.role === 'admin' || user?.role === 'manager') ? '/' : '/pos'} replace />} />
                         </Routes>
                         <Toast toasts={toasts} removeToast={id => setToasts(t => t.filter(x => x.id !== id))} />
                     </main>

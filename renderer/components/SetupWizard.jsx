@@ -181,7 +181,7 @@ export default function SetupWizard({ onComplete }) {
 
                             <div className="mt-6 flex flex-col items-center">
                                 <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Have a license key?</label>
-                                <input type="text" name="licenseKey" value={form.licenseKey} onChange={handleChange} className="w-full max-w-sm px-4 py-3 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-sea-500 focus:border-sea-500 outline-none transition-all dark:text-white text-center font-mono uppercase tracking-widest placeholder:normal-case placeholder:tracking-normal placeholder:font-sans" placeholder="Entry Key Here (Optional)" maxLength={19} />
+                                <input type="text" name="licenseKey" value={form.licenseKey} onChange={handleChange} className="w-full max-w-sm px-4 py-3 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-sea-500 focus:border-sea-500 outline-none transition-all dark:text-white text-center font-mono text-xs placeholder:font-sans" placeholder="EPOS1-... (Optional)" maxLength={120} />
                                 <p className="text-xs text-gray-400 mt-3 text-center">Leave blank to start your 15-day free trial.</p>
                             </div>
 

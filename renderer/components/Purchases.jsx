@@ -6,8 +6,20 @@ import { AppContext } from '../App';
 export default function Purchases({ isMerged }) {
     const [purchases, setPurchases] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [selectedInvoice, setSelectedInvoice] = useState(null);
+    const [loadingDetail, setLoadingDetail] = useState(false);
     const { addToast } = useContext(AppContext);
     const navigate = useNavigate();
+
+    async function viewDetails(id) {
+        setLoadingDetail(true);
+        try {
+            setSelectedInvoice(await api.getPurchase(id));
+        } catch (err) {
+            addToast(err.message || 'Failed to load invoice details', 'error');
+        }
+        setLoadingDetail(false);
+    }
 
     useEffect(() => {
         loadPurchases();
@@ -90,10 +102,10 @@ export default function Purchases({ isMerged }) {
                                         <td className="px-5 py-3 align-middle text-center">
                                             {p.status === 'paid' && <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400">Paid</span>}
                                             {p.status === 'unpaid' && <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400">Unpaid</span>}
-                                            {p.status === 'partial' && <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-400">Partial</span>}
+                                            {(p.status === 'partial' || p.status === 'partially_paid') && <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-400">Partial</span>}
                                         </td>
                                         <td className="px-5 py-3 align-middle text-center">
-                                            <button onClick={() => navigate(`/purchases/${p.id}`)} className="text-sea-600 hover:text-sea-700 text-xs font-semibold opacity-0 group-hover:opacity-100 transition-opacity">View Details</button>
+                                            <button onClick={() => viewDetails(p.id)} disabled={loadingDetail} className="text-sea-600 hover:text-sea-700 text-xs font-semibold opacity-0 group-hover:opacity-100 transition-opacity">View Details</button>
                                         </td>
                                     </tr>
                                 ))}
@@ -102,6 +114,51 @@ export default function Purchases({ isMerged }) {
                     </div>
                 )}
             </div>
+
+            {/* Purchase Invoice Details Modal */}
+            {selectedInvoice && (
+                <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-[2000] animate-fade-in" onClick={() => setSelectedInvoice(null)}>
+                    <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl w-[95%] max-w-2xl max-h-[85vh] flex flex-col overflow-hidden animate-scale-up" onClick={e => e.stopPropagation()}>
+                        <div className="px-6 py-4 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between bg-gray-50 dark:bg-gray-800/50">
+                            <div>
+                                <h3 className="text-lg font-bold text-gray-900 dark:text-white font-mono">{selectedInvoice.purchase?.invoice_number}</h3>
+                                <p className="text-xs text-gray-500 mt-0.5">{selectedInvoice.purchase?.supplier_name} {selectedInvoice.purchase?.supplier_company ? `(${selectedInvoice.purchase.supplier_company})` : ''} • {new Date(selectedInvoice.purchase?.date).toLocaleDateString()}</p>
+                            </div>
+                            <button onClick={() => setSelectedInvoice(null)} className="w-8 h-8 flex items-center justify-center rounded-lg bg-gray-100 dark:bg-gray-700 text-gray-500 hover:bg-gray-200 dark:hover:bg-gray-600 text-xs">✕</button>
+                        </div>
+                        <div className="flex-1 overflow-y-auto p-6">
+                            <table className="w-full text-left text-sm">
+                                <thead>
+                                    <tr className="text-[11px] uppercase tracking-wider text-gray-400 border-b border-gray-100 dark:border-gray-700">
+                                        <th className="py-2">Product</th>
+                                        <th className="py-2">Batch</th>
+                                        <th className="py-2">Expiry</th>
+                                        <th className="py-2 text-right">Qty</th>
+                                        <th className="py-2 text-right">Unit Cost</th>
+                                        <th className="py-2 text-right">Subtotal</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-gray-50 dark:divide-gray-700/50">
+                                    {(selectedInvoice.items || []).map(item => (
+                                        <tr key={item.id}>
+                                            <td className="py-2.5 font-semibold text-gray-800 dark:text-gray-200">{item.product_name}</td>
+                                            <td className="py-2.5 font-mono text-xs text-gray-500">{item.batch || '—'}</td>
+                                            <td className="py-2.5 text-xs text-gray-500">{item.expiry ? item.expiry.split('T')[0] : '—'}</td>
+                                            <td className="py-2.5 text-right text-gray-700 dark:text-gray-300">{item.quantity}</td>
+                                            <td className="py-2.5 text-right text-gray-500">PKR {(item.purchase_price || 0).toLocaleString()}</td>
+                                            <td className="py-2.5 text-right font-bold text-gray-800 dark:text-gray-200">PKR {((item.purchase_price || 0) * (item.quantity || 0)).toLocaleString()}</td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                        <div className="px-6 py-4 border-t border-gray-100 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50 flex justify-between items-center text-sm">
+                            <span className="text-gray-500">Paid: <strong className="text-emerald-600">PKR {(selectedInvoice.purchase?.paid_amount || 0).toLocaleString()}</strong></span>
+                            <span className="text-gray-700 dark:text-gray-200 font-bold text-base">Total: PKR {(selectedInvoice.purchase?.total_amount || 0).toLocaleString()}</span>
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 }

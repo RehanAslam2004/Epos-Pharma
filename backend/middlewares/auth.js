@@ -1,4 +1,4 @@
-const { dbGet, dbAll } = require('../database');
+const { dbGet, dbRun } = require('../database');
 
 // Cache trial license to avoid DB hit on every request
 let trialCache = null;
@@ -14,14 +14,30 @@ function getCachedTrial() {
     return trialCache;
 }
 
+function invalidateTrialCache() {
+    trialCache = null;
+    trialCacheTime = 0;
+}
+
 function authMiddleware(req, res, next) {
     const token = req.headers['x-session-token'];
-    if (!token) {
+    if (!token || typeof token !== 'string') {
         return res.status(401).json({ error: 'No session token provided' });
     }
-    const user = dbGet('SELECT id, username, full_name, role FROM users WHERE session_token = ?', [token]);
+    const user = dbGet('SELECT id, username, full_name, role, session_expires_at FROM users WHERE session_token = ?', [token]);
     if (!user) {
         return res.status(401).json({ error: 'Invalid or expired session' });
+    }
+
+    // Enforce session expiration if set
+    if (user.session_expires_at) {
+        const expiresAt = new Date(user.session_expires_at.replace(' ', 'T') + (user.session_expires_at.includes('Z') ? '' : 'Z'));
+        if (!Number.isNaN(expiresAt.getTime()) && expiresAt.getTime() < Date.now()) {
+            try {
+                dbRun('UPDATE users SET session_token = NULL, session_expires_at = NULL WHERE id = ?', [user.id]);
+            } catch { }
+            return res.status(401).json({ error: 'Session expired. Please sign in again.' });
+        }
     }
 
     // Strict 15-Day Trial Enforcement Shield (cached)
@@ -32,10 +48,10 @@ function authMiddleware(req, res, next) {
         const daysRemaining = Math.max(0, Math.ceil((end - now) / (1000 * 60 * 60 * 24)));
 
         if (daysRemaining <= 0) {
-            // Allow only paths required for License Activation & Logout
-            const path = req.originalUrl || req.url;
+            // Allow only exact paths required for License Activation & Logout (strip query params)
+            const pathname = (req.originalUrl || req.url).split('?')[0].replace(/\/+$/, '');
             const allowedUrls = ['/api/settings/trial', '/api/settings/license', '/api/auth/logout'];
-            const isAllowed = allowedUrls.some(uri => path.includes(uri));
+            const isAllowed = allowedUrls.includes(pathname);
 
             if (!isAllowed) {
                 return res.status(402).json({
@@ -46,7 +62,7 @@ function authMiddleware(req, res, next) {
         }
     }
 
-    req.user = user;
+    req.user = { id: user.id, username: user.username, full_name: user.full_name, role: user.role };
     next();
 }
 
@@ -64,4 +80,4 @@ function requireAdminOrManager(req, res, next) {
     next();
 }
 
-module.exports = { authMiddleware, requireAdmin, requireAdminOrManager };
+module.exports = { authMiddleware, requireAdmin, requireAdminOrManager, invalidateTrialCache };

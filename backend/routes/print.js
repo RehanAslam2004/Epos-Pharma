@@ -54,10 +54,10 @@ router.post('/receipt', async (req, res) => {
         ]);
 
         (sale.items || []).forEach(item => {
-            const amount = (item.subtotal || item.price * item.quantity).toLocaleString();
+            const amount = (item.subtotal || (item.price || 0) * (item.quantity || 0)).toLocaleString();
             printer.tableCustom([
-                { text: item.product_name.substring(0, 20), align: "LEFT", width: 0.5 },
-                { text: `x${item.quantity}`, align: "CENTER", width: 0.15 },
+                { text: String(item.product_name || 'Item').substring(0, 20), align: "LEFT", width: 0.5 },
+                { text: `x${item.quantity || 0}`, align: "CENTER", width: 0.15 },
                 { text: `${currency} ${amount}`, align: "RIGHT", width: 0.35 }
             ]);
         });
@@ -93,7 +93,7 @@ router.post('/receipt', async (req, res) => {
         printer.drawLine();
 
         // Payment Info
-        printer.println(`Payment: ${sale.payment_method.toUpperCase()}`);
+        printer.println(`Payment: ${String(sale.payment_method || 'cash').toUpperCase()}`);
         printer.alignCenter();
         printer.newLine();
         printer.println('Thank you for your purchase!');

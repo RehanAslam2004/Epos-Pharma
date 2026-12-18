@@ -34,7 +34,13 @@ export default function Settings() {
                     tax_rate: s.tax_rate || 0,
                     invoice_type: s.invoice_type || 'A6',
                     printer_interface: s.printer_interface || '',
-                    expense_categories: (typeof s.expense_categories === 'string' ? JSON.parse(s.expense_categories) : Array.isArray(s.expense_categories) ? s.expense_categories : ["Rent", "Electricity", "Salaries", "Supplies", "Other"]),
+                    expense_categories: (() => {
+                        try {
+                            if (typeof s.expense_categories === 'string') return JSON.parse(s.expense_categories);
+                            if (Array.isArray(s.expense_categories)) return s.expense_categories;
+                        } catch { }
+                        return ["Rent", "Electricity", "Salaries", "Supplies", "Other"];
+                    })(),
                     amount_for_one_point: s.amount_for_one_point || 0,
                     loyalty_discount_per_point: s.loyalty_discount_per_point || 0
                 });
@@ -55,23 +61,31 @@ export default function Settings() {
     async function saveGeneral() { setSaving(true); try { await api.updateSettings(generalForm); addToast('Settings saved', 'success'); } catch (e) { addToast(e.message, 'error'); } setSaving(false); }
     async function activateLicense() { if (!licenseKey) { addToast('Enter a key', 'warning'); return; } setSaving(true); try { await api.activateLicense(licenseKey); addToast('License activated!', 'success'); setTrial(await api.getTrial()); } catch (e) { addToast(e.message, 'error'); } setSaving(false); }
     async function createBackup() { setSaving(true); try { await api.createBackup(); addToast('Backup created', 'success'); api.getBackups().then(setBackups); } catch (e) { addToast(e.message, 'error'); } setSaving(false); }
-    async function handleUploadBackup(e) {
-        const file = e.target.files[0];
+    function handleUploadBackup(e) {
+        const file = e.target.files?.[0];
         if (!file) return;
         setSaving(true);
-        try {
-            const reader = new FileReader();
-            reader.readAsDataURL(file);
-            reader.onload = async () => {
-                const base64Data = reader.result.split(',')[1];
+        const reader = new FileReader();
+        reader.onload = async () => {
+            try {
+                const base64Data = String(reader.result || '').split(',')[1];
                 await api.uploadBackup(file.name, base64Data);
                 addToast('Backup uploaded and added to list', 'success');
-                api.getBackups().then(setBackups);
-            };
-        } catch (e) { addToast(e.message, 'error'); }
-        setSaving(false);
+                setBackups(await api.getBackups());
+            } catch (err) {
+                addToast(err.message || 'Backup upload failed', 'error');
+            } finally {
+                setSaving(false);
+            }
+        };
+        reader.onerror = () => {
+            addToast('Failed to read backup file', 'error');
+            setSaving(false);
+        };
+        reader.readAsDataURL(file);
+        e.target.value = '';
     }
-    async function restoreBackup(file) { if (!confirm('Replace database? Restart needed.')) return; try { await api.restoreBackup(file); addToast('Restored. Restart now.', 'success'); } catch (e) { addToast(e.message, 'error'); } }
+    async function restoreBackup(file) { if (!confirm('Replace current database with this backup?')) return; setSaving(true); try { await api.restoreBackup(file); addToast('Database restored! Reloading...', 'success'); setTimeout(() => window.location.reload(), 800); } catch (e) { addToast(e.message, 'error'); } setSaving(false); }
     function openAddUser() { setEditUser(null); setUserForm({ username: '', password: '', full_name: '', role: 'staff' }); setUserFormError(''); setShowUserModal(true); }
     function openEditUser(u) { setEditUser(u); setUserForm({ username: u.username, password: '', full_name: u.full_name || '', role: u.role || 'staff' }); setUserFormError(''); setShowUserModal(true); }
     async function saveUser(e) { e.preventDefault(); if (!userForm.username) { setUserFormError('Username required'); return; } if (!editUser && !userForm.password) { setUserFormError('Password required'); return; } try { if (editUser) await api.updateUser(editUser.id, userForm); else await api.createUser(userForm); setShowUserModal(false); setUsers(await api.getUsers()); addToast('User saved', 'success'); } catch (e) { setUserFormError(e.message); } }
@@ -191,7 +205,7 @@ export default function Settings() {
 
                 {trial?.is_licensed ? <div className="flex flex-col gap-2 bg-sea-50 dark:bg-sea-900/20 border border-sea-200 dark:border-sea-800 text-sea-700 dark:text-sea-400 p-4 rounded-xl text-sm font-medium"><div className="flex items-center gap-2">✅ <span className="font-bold text-base">Activated — Lifetime License</span></div><div className="text-xs opacity-80 mt-1">License Key: <code className="font-mono">{trial.license_key}</code></div><div className="text-[11px] opacity-60">Activated on: {new Date(trial.activation_date).toLocaleString()}</div></div> : <>
                     <div className={`flex items-center gap-2 px-4 py-3 rounded-xl text-sm font-medium mb-5 ${trial?.trial_expired ? 'bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-600' : 'bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-amber-700'}`}>{trial?.trial_expired ? '⚠️ Trial expired. Activation required.' : `⏳ Trial Active — ${trial?.days_remaining || 0} days remaining`}</div>
-                    <div className="max-w-md"><label className="block text-[11px] font-semibold text-gray-500 uppercase tracking-wide mb-1">Enter License Key</label><input className={inputCls + " font-mono tracking-widest"} value={licenseKey} onChange={e => setLicenseKey(e.target.value.toUpperCase())} placeholder="XJ29-XXXX-XXXX-XXXX" maxLength={19} /></div>
+                    <div className="max-w-md"><label className="block text-[11px] font-semibold text-gray-500 uppercase tracking-wide mb-1">Enter License Key</label><input className={inputCls + " font-mono text-xs"} value={licenseKey} onChange={e => setLicenseKey(e.target.value.trim())} placeholder="EPOS1-..." maxLength={120} /></div>
                     <button onClick={activateLicense} disabled={saving} className="px-6 py-2.5 bg-gradient-to-r from-sea-500 to-sea-700 hover:from-sea-600 hover:to-sea-800 text-white rounded-lg text-sm font-semibold disabled:opacity-60 mt-3 shadow-md shadow-sea-500/20 transition-all">{saving ? 'Validating...' : 'Activate License'}</button>
                 </>}
             </div></div>}

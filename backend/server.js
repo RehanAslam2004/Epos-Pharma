@@ -1,6 +1,6 @@
 const express = require('express');
 const cors = require('cors');
-const { getDatabase } = require('./database');
+const { getDatabase, dbGet } = require('./database');
 const authRoutes = require('./routes/auth');
 const productRoutes = require('./routes/products');
 const salesRoutes = require('./routes/sales');
@@ -10,13 +10,45 @@ const reportRoutes = require('./routes/reports');
 const settingsRoutes = require('./routes/settings');
 const setupRoutes = require('./routes/setup');
 const printRoutes = require('./routes/print');
-const { authMiddleware, requireAdmin, requireAdminOrManager } = require('./middlewares/auth');
+const { authMiddleware, requireAdminOrManager } = require('./middlewares/auth');
 const { startAutomatedBackups } = require('./backupService');
+
+function isAllowedOrigin(origin) {
+    // Allow non-browser / packaged Electron (file:// sends 'null' or undefined)
+    if (!origin || origin === 'null' || origin.startsWith('file://')) return true;
+    try {
+        const parsed = new URL(origin);
+        const host = parsed.hostname;
+        if (host === 'localhost' || host === '127.0.0.1' || host === '::1') return true;
+        // RFC1918 private LAN ranges for multi-register POS terminals
+        if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+        if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+        if (/^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+        return false;
+    } catch {
+        return false;
+    }
+}
 
 function createApp() {
     const app = express();
 
-    app.use(cors());
+    // Security headers
+    app.use((req, res, next) => {
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('X-Frame-Options', 'DENY');
+        res.setHeader('Referrer-Policy', 'no-referrer');
+        next();
+    });
+
+    app.use(cors({
+        origin(origin, callback) {
+            if (isAllowedOrigin(origin)) return callback(null, true);
+            return callback(new Error('Origin not allowed by CORS'));
+        },
+        methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+        allowedHeaders: ['Content-Type', 'x-session-token'],
+    }));
     app.use(express.json({ limit: '10mb' }));
 
     // Public routes
@@ -33,20 +65,20 @@ function createApp() {
     app.use('/api/reports', authMiddleware, requireAdminOrManager, reportRoutes);
     app.use('/api/settings', authMiddleware, settingsRoutes);
     app.use('/api/print', authMiddleware, printRoutes);
-    // Notifications endpoint
+
+    // Notifications endpoint (consistent with batch-level expiry tracking)
     app.get('/api/notifications', authMiddleware, (req, res) => {
         try {
-            const { dbGet } = require('./database');
             const alerts = [];
-            // Low stock
-            const lowStock = dbGet("SELECT COUNT(*) as c FROM products WHERE stock > 0 AND stock <= 10");
+            const lowStock = dbGet("SELECT COUNT(*) as c FROM products WHERE is_active = 1 AND stock > 0 AND stock <= 10");
             if (lowStock && lowStock.c > 0) alerts.push({ type: 'warning', msg: `${lowStock.c} product(s) low on stock` });
-            // Expired
-            const expired = dbGet("SELECT COUNT(*) as c FROM products WHERE expiry IS NOT NULL AND expiry < date('now')");
-            if (expired && expired.c > 0) alerts.push({ type: 'error', msg: `${expired.c} product(s) expired` });
-            // Expiring soon (30 days)
-            const expiring = dbGet("SELECT COUNT(*) as c FROM products WHERE expiry IS NOT NULL AND expiry >= date('now') AND expiry <= date('now', '+30 days')");
-            if (expiring && expiring.c > 0) alerts.push({ type: 'warning', msg: `${expiring.c} product(s) expiring in 30 days` });
+
+            const expired = dbGet("SELECT COUNT(*) as c FROM batches WHERE remaining_quantity > 0 AND expiry_date IS NOT NULL AND expiry_date != '' AND expiry_date < date('now')");
+            if (expired && expired.c > 0) alerts.push({ type: 'error', msg: `${expired.c} batch(es) expired` });
+
+            const expiring = dbGet("SELECT COUNT(*) as c FROM batches WHERE remaining_quantity > 0 AND expiry_date IS NOT NULL AND expiry_date != '' AND expiry_date >= date('now') AND expiry_date <= date('now', '+30 days')");
+            if (expiring && expiring.c > 0) alerts.push({ type: 'warning', msg: `${expiring.c} batch(es) expiring in 30 days` });
+
             res.json(alerts);
         } catch (e) { res.json([]); }
     });
@@ -54,6 +86,15 @@ function createApp() {
     // Health check
     app.get('/api/health', (req, res) => {
         res.json({ status: 'ok', timestamp: new Date().toISOString() });
+    });
+
+    // Centralized error handler (avoid leaking stack traces)
+    app.use((err, req, res, next) => {
+        if (err && err.message === 'Origin not allowed by CORS') {
+            return res.status(403).json({ error: 'Forbidden origin' });
+        }
+        console.error('Unhandled server error:', err);
+        res.status(err.status || 500).json({ error: 'Internal server error' });
     });
 
     return app;
@@ -67,7 +108,7 @@ async function startServer(port = 3456) {
     return new Promise((resolve) => {
         const app = createApp();
 
-        // Start backup chron job
+        // Start backup cron job
         startAutomatedBackups();
 
         const server = app.listen(port, '0.0.0.0', () => {

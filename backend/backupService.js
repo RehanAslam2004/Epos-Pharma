@@ -4,11 +4,15 @@ const { getDbPath, saveDb, dbRun, dbAll } = require('./database');
 
 function getBackupDir() {
     let backupDir;
-    try {
-        const { app } = require('electron');
-        backupDir = path.join(app.getPath('documents'), 'EPOS Pharma Backups');
-    } catch {
-        backupDir = path.join(__dirname, '..', 'backups');
+    if (process.env.EPOS_BACKUP_DIR) {
+        backupDir = process.env.EPOS_BACKUP_DIR;
+    } else {
+        try {
+            const { app } = require('electron');
+            backupDir = path.join(app.getPath('documents'), 'EPOS Pharma Backups');
+        } catch {
+            backupDir = path.join(__dirname, '..', 'backups');
+        }
     }
     if (!fs.existsSync(backupDir)) {
         fs.mkdirSync(backupDir, { recursive: true });

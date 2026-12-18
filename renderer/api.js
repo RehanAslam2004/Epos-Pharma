@@ -51,8 +51,15 @@ async function request(endpoint, options = {}) {
     };
 
     const res = await fetch(`${API_BASE}${endpoint}`, { ...options, headers });
-    const data = await res.json();
+    const text = await res.text();
+    let data = {};
+    try { data = text ? JSON.parse(text) : {}; } catch { data = { error: text || 'Unexpected server response' }; }
     if (!res.ok) {
+        if (res.status === 401 && endpoint !== '/auth/login') {
+            window.dispatchEvent(new CustomEvent('epos:unauthorized'));
+        } else if (res.status === 402 && data.code === 'TRIAL_EXPIRED') {
+            window.dispatchEvent(new CustomEvent('epos:trial-expired'));
+        }
         throw new Error(data.error || 'Request failed');
     }
     return data;
@@ -96,7 +103,7 @@ export const api = {
     deleteCustomer: (id) => request(`/customers/${id}`, { method: 'DELETE' }),
 
     // Suppliers
-    getSuppliers: (search = '') => request(`/suppliers${search ? `?search=${search}` : ''}`),
+    getSuppliers: (search = '') => request(`/suppliers${search ? `?search=${encodeURIComponent(search)}` : ''}`),
     getSupplier: (id) => request(`/suppliers/${id}`),
     getSupplierProducts: (id) => request(`/suppliers/${id}/products`),
     createSupplier: (data) => request('/suppliers', { method: 'POST', body: JSON.stringify(data) }),

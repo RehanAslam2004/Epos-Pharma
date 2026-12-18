@@ -50,11 +50,16 @@ export default function POS() {
         searchRef.current?.focus();
     }, []);
 
-    // Prevent window close if cart has items
+    // Prevent window close if cart has items (and always reset on unmount)
     useEffect(() => {
         if (window.electronAPI && window.electronAPI.setCanClose) {
             window.electronAPI.setCanClose(cart.length === 0);
         }
+        return () => {
+            if (window.electronAPI && window.electronAPI.setCanClose) {
+                window.electronAPI.setCanClose(true);
+            }
+        };
     }, [cart]);
 
     // Keyboard shortcuts
@@ -70,10 +75,12 @@ export default function POS() {
         return () => window.removeEventListener('keydown', handler);
     }, [cart, saleComplete, processing, showHistory]);
 
-    // Barcode scanner
+    // Barcode scanner (ignore typing inside form inputs, textareas, and selects)
     useEffect(() => {
         const handler = (e) => {
-            if (document.activeElement !== searchRef.current && e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
+            const tag = document.activeElement?.tagName;
+            if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+            if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
                 barcodeBuffer.current += e.key;
                 clearTimeout(barcodeTimer.current);
                 barcodeTimer.current = setTimeout(() => {
@@ -113,12 +120,24 @@ export default function POS() {
         }
     }
 
-    function updateQty(id, val) {
+    function adjustQty(id, delta) {
         const item = cart.find(i => i.product_id === id);
         if (!item) return;
-        const newQty = typeof val === 'number' ? val : Math.max(1, item.quantity + val);
+        const newQty = item.quantity + delta;
         if (newQty > item.max_stock) { addToast('Maximum stock reached', 'warning'); return; }
         if (newQty <= 0) { removeItem(id); return; }
+        setCart(cart.map(i => i.product_id === id ? { ...i, quantity: newQty } : i));
+    }
+
+    function setExactQty(id, exactVal) {
+        const item = cart.find(i => i.product_id === id);
+        if (!item) return;
+        const newQty = Math.max(1, parseInt(exactVal, 10) || 1);
+        if (newQty > item.max_stock) {
+            addToast('Maximum stock reached', 'warning');
+            setCart(cart.map(i => i.product_id === id ? { ...i, quantity: item.max_stock } : i));
+            return;
+        }
         setCart(cart.map(i => i.product_id === id ? { ...i, quantity: newQty } : i));
     }
 
@@ -235,13 +254,14 @@ export default function POS() {
             });
             setSaleComplete(result);
             setCart([]); setDiscount(0); setDiscountType('fixed'); setPointsRedeemed(0);
+            setDoctorName(''); setPatientName(''); setPatientContact(''); setPrescriptionImage(null);
             const prods = await api.getProducts();
             setProducts(prods);
             setCustomers(await api.getCustomers());
             addToast(`Sale #${result.id} completed — ${currency} ${result.total?.toLocaleString()}`, 'success');
         } catch (err) { addToast(err.message || 'Failed to complete sale', 'error'); }
         setProcessing(false);
-    }, [cart, processing, selectedCustomer, discountAmt, taxAmt, payMethod, currency, hasNarcotic, requiresPrescription, doctorName, patientName, patientContact, prescriptionImage]);
+    }, [cart, processing, selectedCustomer, manualDiscountAmt, pointsRedeemed, taxAmt, payMethod, currency, hasNarcotic, requiresPrescription, doctorName, patientName, patientContact, prescriptionImage, addToast]);
 
     const payments = [
         { key: 'cash', label: 'Cash', icon: <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" /></svg> },
@@ -525,7 +545,7 @@ export default function POS() {
                             <select onChange={e => { const c = customers.find(c => c.id === parseInt(e.target.value)); setSelectedCustomer(c || null); }}
                                 className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-lg text-[11px] text-gray-600 dark:text-gray-300 outline-none focus:ring-1 focus:ring-sea-500 cursor-pointer">
                                 <option value="">Walk-in Customer</option>
-                                {customers.map(c => <option key={c.id} value={c.id}>{c.name} {c.phone ? `(${c.phone})` : ''}</option>)}
+                                {customers.filter(c => c.name !== 'Walk-in Customer').map(c => <option key={c.id} value={c.id}>{c.name} {c.phone ? `(${c.phone})` : ''}</option>)}
                             </select>
                         )}
                     </div>
@@ -546,10 +566,10 @@ export default function POS() {
                                     <div className="text-[10px] text-gray-400">{currency} {item.price.toLocaleString()} ea</div>
                                 </div>
                                 <div className="flex items-center gap-0.5">
-                                    <button onClick={() => updateQty(item.product_id, -1)} className="w-5 h-5 flex items-center justify-center rounded-md bg-gray-100 dark:bg-gray-700 text-gray-500 hover:bg-sea-50 hover:text-sea-600 text-[10px] font-bold transition-colors">−</button>
+                                    <button onClick={() => adjustQty(item.product_id, -1)} className="w-5 h-5 flex items-center justify-center rounded-md bg-gray-100 dark:bg-gray-700 text-gray-500 hover:bg-sea-50 hover:text-sea-600 text-[10px] font-bold transition-colors">−</button>
                                     <input type="number" className="w-7 text-center text-[11px] font-bold text-gray-700 dark:text-gray-300 bg-transparent outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                                        value={item.quantity} onChange={e => updateQty(item.product_id, parseInt(e.target.value) || 1)} min={1} max={item.max_stock} />
-                                    <button onClick={() => updateQty(item.product_id, 1)} className="w-5 h-5 flex items-center justify-center rounded-md bg-gray-100 dark:bg-gray-700 text-gray-500 hover:bg-sea-50 hover:text-sea-600 text-[10px] font-bold transition-colors">+</button>
+                                        value={item.quantity} onChange={e => setExactQty(item.product_id, e.target.value)} min={1} max={item.max_stock} />
+                                    <button onClick={() => adjustQty(item.product_id, 1)} className="w-5 h-5 flex items-center justify-center rounded-md bg-gray-100 dark:bg-gray-700 text-gray-500 hover:bg-sea-50 hover:text-sea-600 text-[10px] font-bold transition-colors">+</button>
                                 </div>
                                 <div className="text-[11px] font-bold text-gray-800 dark:text-gray-200 min-w-[52px] text-right">{currency} {(item.price * item.quantity).toLocaleString()}</div>
                                 <button onClick={() => removeItem(item.product_id)} className="opacity-0 group-hover:opacity-100 w-5 h-5 flex items-center justify-center rounded text-gray-300 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 transition-all">

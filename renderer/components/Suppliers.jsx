@@ -29,7 +29,7 @@ export default function Suppliers() {
 
     const load = useCallback(async () => {
         setLoading(true);
-        try { setSuppliers(await api.getSuppliers(search ? `search=${encodeURIComponent(search)}` : '')); } catch { }
+        try { setSuppliers(await api.getSuppliers(search)); } catch { }
         setLoading(false);
     }, [search]);
 
@@ -47,10 +47,8 @@ export default function Suppliers() {
             setSupplierProducts(prods);
             setLedger(ledg.ledger || []);
 
-            // Update profile with fresh balance
-            if (showProfile) {
-                setShowProfile({ ...showProfile, balance: ledg.supplier?.balance || showProfile.balance });
-            }
+            // Update profile with fresh balance (use nullish coalescing so 0 is preserved)
+            setShowProfile(prev => prev ? { ...prev, balance: ledg.supplier?.balance ?? prev.balance } : prev);
         } catch (err) { addToast('Failed to load supplier details', 'error'); }
         setLedgerLoading(false);
     };
@@ -241,7 +239,7 @@ export default function Suppliers() {
                                             <thead><tr className="border-b border-gray-100 dark:border-gray-700 text-gray-400 font-semibold text-xs uppercase"><th className="py-3 px-2">Medicine</th><th className="py-3 px-2">Current Stock</th><th className="py-3 px-2">Purchase Price</th><th className="py-3 px-2 flex items-center gap-1">Selling Price <span className="text-[10px] lowercase font-normal">(margin)</span></th></tr></thead>
                                             <tbody className="divide-y divide-gray-50 dark:divide-gray-800">
                                                 {supplierProducts.length === 0 ? <tr><td colSpan="4" className="text-center py-10 text-gray-400">No inventory linked. Create a Purchase Invoice first.</td></tr> : supplierProducts.map(p => {
-                                                    const margin = p.purchase_price ? (((p.selling_price - p.purchase_price) / p.selling_price) * 100).toFixed(1) : 0;
+                                                    const margin = (p.selling_price > 0 && p.purchase_price >= 0) ? (((p.selling_price - p.purchase_price) / p.selling_price) * 100).toFixed(1) : '0.0';
                                                     return (
                                                         <tr key={p.id} className="hover:bg-gray-50 dark:hover:bg-gray-800/50">
                                                             <td className="py-3 px-2 font-bold text-gray-800 dark:text-gray-200">{p.name} <span className="text-xs text-gray-400 font-normal">({p.brand})</span></td>

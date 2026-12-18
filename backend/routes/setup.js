@@ -38,6 +38,9 @@ router.post('/complete', (req, res) => {
         if (!pharmacyName || !currUsername || !currPassword) {
             return res.status(400).json({ error: 'Pharmacy name, Admin username, and password are required.' });
         }
+        if (String(currPassword).length < 6) {
+            return res.status(400).json({ error: 'Admin password must be at least 6 characters.' });
+        }
 
         // 1. Save Settings
         dbRun('INSERT INTO settings (pharmacy_name, phone, address) VALUES (?, ?, ?)',

@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { api, getApiBaseUrl, setApiBaseUrl } from '../api';
 
 export default function Login({ onLogin }) {
-    const [username, setUsername] = useState('');
+    const [username, setUsername] = useState(() => localStorage.getItem('epos_remembered_user') || '');
+    const [rememberMe, setRememberMe] = useState(() => Boolean(localStorage.getItem('epos_remembered_user')));
     const [password, setPassword] = useState('');
     const [showPw, setShowPw] = useState(false);
     const [error, setError] = useState('');
@@ -23,7 +24,12 @@ export default function Login({ onLogin }) {
         e.preventDefault();
         if (!username || !password) { setError('Please enter your credentials'); return; }
         setLoading(true); setError('');
-        try { onLogin(await api.login(username, password)); }
+        try {
+            const res = await api.login(username, password);
+            if (rememberMe) localStorage.setItem('epos_remembered_user', username.trim());
+            else localStorage.removeItem('epos_remembered_user');
+            onLogin(res);
+        }
         catch (err) { setError(err.message || 'Invalid credentials'); }
         setLoading(false);
     }
@@ -108,8 +114,8 @@ export default function Login({ onLogin }) {
 
                         <div className="flex items-center justify-between">
                             <label className="flex items-center gap-2 cursor-pointer">
-                                <input type="checkbox" className="w-4 h-4 rounded border-gray-300 text-sea-600 focus:ring-sea-500 dark:border-gray-600 dark:bg-gray-700" />
-                                <span className="text-sm text-gray-500">Remember me</span>
+                                <input type="checkbox" checked={rememberMe} onChange={e => setRememberMe(e.target.checked)} className="w-4 h-4 rounded border-gray-300 text-sea-600 focus:ring-sea-500 dark:border-gray-600 dark:bg-gray-700" />
+                                <span className="text-sm text-gray-500">Remember username</span>
                             </label>
                         </div>
 
@@ -122,8 +128,6 @@ export default function Login({ onLogin }) {
                             )}
                         </button>
                     </form>
-
-                    <p className="text-center mt-6 text-xs text-gray-400">Default: <span className="font-mono text-gray-500 bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 rounded">admin</span> / <span className="font-mono text-gray-500 bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 rounded">admin123</span></p>
 
                     <div className="mt-8 pt-6 border-t border-gray-100 dark:border-gray-800">
                         <button type="button" onClick={() => setShowConfig(!showConfig)} className="text-xs font-semibold text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors flex items-center justify-center gap-1.5 mx-auto">

@@ -24,7 +24,7 @@ export default function Customers() {
     function openEdit(c) { setEditCustomer(c); setForm({ name: c.name, phone: c.phone || '', email: c.email || '', address: c.address || '', type: c.type || 'walk-in', notes: c.notes || '', cnic: c.cnic || '' }); setFormError(''); setShowModal(true); }
 
     async function handleSave(e) { e.preventDefault(); if (!form.name) { setFormError('Name required'); return; } setSaving(true); setFormError(''); try { if (editCustomer) await api.updateCustomer(editCustomer.id, form); else await api.createCustomer(form); setShowModal(false); load(); addToast(editCustomer ? 'Customer updated' : 'Customer added', 'success'); } catch (err) { setFormError(err.message); } setSaving(false); }
-    async function handleDelete() { if (!deleteId) return; try { await api.deleteCustomer(deleteId); setDeleteId(null); load(); addToast('Customer deleted', 'success'); } catch (e) { } }
+    async function handleDelete() { if (!deleteId) return; try { await api.deleteCustomer(deleteId); setDeleteId(null); load(); addToast('Customer deleted', 'success'); } catch (e) { setDeleteId(null); addToast(e.message || 'Failed to delete customer', 'error'); } }
     async function viewHistory(c) { setShowHistory(c); try { setPurchases(await api.getCustomerPurchases(c.id)); } catch { } }
 
     const typeBadge = { 'walk-in': 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400', 'regular': 'bg-blue-50 dark:bg-blue-900/20 text-blue-600 dark:text-blue-400', 'wholesale': 'bg-sea-50 dark:bg-sea-900/20 text-sea-700 dark:text-sea-400' };

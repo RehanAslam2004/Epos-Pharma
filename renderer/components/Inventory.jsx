@@ -76,11 +76,37 @@ export default function Inventory() {
 
     async function handleDelete() { if (!deleteId) return; try { await api.deleteProduct(deleteId); setDeleteId(null); load(); addToast('Product deleted', 'success'); } catch (e) { addToast(e.message, 'error'); } }
 
-    // CSV Export
+    // CSV Export (escaped & formula-injection safe)
+    function csvEscape(val) {
+        let s = String(val ?? '');
+        if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+        return `"${s.replace(/"/g, '""')}"`;
+    }
+
+    function parseCsvLine(line) {
+        const result = [];
+        let cur = '';
+        let inQuotes = false;
+        for (let i = 0; i < line.length; i++) {
+            const ch = line[i];
+            if (inQuotes) {
+                if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; }
+                else if (ch === '"') { inQuotes = false; }
+                else { cur += ch; }
+            } else {
+                if (ch === '"') { inQuotes = true; }
+                else if (ch === ',') { result.push(cur.trim()); cur = ''; }
+                else { cur += ch; }
+            }
+        }
+        result.push(cur.trim());
+        return result;
+    }
+
     function exportCSV() {
         const headers = ['Name', 'Brand', 'Batch', 'Expiry', 'Purchase Price', 'Selling Price', 'Stock', 'Barcode', 'Category'];
         const rows = products.map(p => [p.name, p.brand, p.batch, p.expiry, p.purchase_price, p.selling_price, p.stock, p.barcode, p.category]);
-        const csv = [headers.join(','), ...rows.map(r => r.map(c => `"${c || ''}"`).join(','))].join('\n');
+        const csv = [headers.map(csvEscape).join(','), ...rows.map(r => r.map(csvEscape).join(','))].join('\n');
         const blob = new Blob([csv], { type: 'text/csv' });
         const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `inventory_${new Date().toISOString().slice(0, 10)}.csv`; a.click();
         addToast('CSV exported', 'success');
@@ -93,12 +119,12 @@ export default function Inventory() {
         const reader = new FileReader();
         reader.onload = async (ev) => {
             try {
-                const lines = ev.target.result.split('\n').slice(1).filter(l => l.trim());
+                const lines = ev.target.result.split(/\r?\n/).slice(1).filter(l => l.trim());
                 let count = 0;
                 for (const line of lines) {
-                    const cols = line.split(',').map(c => c.replace(/^"|"$/g, '').trim());
+                    const cols = parseCsvLine(line);
                     if (cols[0]) {
-                        await api.createProduct({ name: cols[0], brand: cols[1] || '', batch: cols[2] || '', expiry: cols[3] || '', purchase_price: parseFloat(cols[4]) || 0, selling_price: parseFloat(cols[5]) || 0, stock: parseInt(cols[6]) || 0, barcode: cols[7] || '', category: cols[8] || 'General' });
+                        await api.createProduct({ name: cols[0], brand: cols[1] || '', batch: cols[2] || '', expiry: cols[3] || '', purchase_price: parseFloat(cols[4]) || 0, selling_price: parseFloat(cols[5]) || 0, stock: parseInt(cols[6], 10) || 0, barcode: cols[7] || '', category: cols[8] || 'General' });
                         count++;
                     }
                 }
@@ -109,6 +135,8 @@ export default function Inventory() {
         e.target.value = '';
     }
 
+    const canManage = user?.role === 'admin' || user?.role === 'manager';
+
     const inputCls = "w-full px-3 py-2 bg-white dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-lg text-sm text-gray-900 dark:text-white outline-none focus:ring-2 focus:ring-sea-500/30 focus:border-sea-500 transition-all";
     const selectCls = inputCls + " appearance-none bg-no-repeat bg-[right_8px_center] bg-[length:10px]";
 
@@ -117,10 +145,10 @@ export default function Inventory() {
             <div className="flex items-start justify-between mb-5">
                 <div><h1 className="text-2xl font-bold text-gray-900 dark:text-white tracking-tight">Inventory</h1><p className="text-sm text-gray-400 mt-0.5">Manage products and medicines</p></div>
                 <div className="flex gap-2">
-                    <button onClick={openMovements} className="inline-flex items-center gap-1.5 px-3 py-2 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 border border-gray-200 dark:border-gray-600 rounded-lg text-xs font-bold text-gray-700 dark:text-gray-300 transition-all">📋 Movement Log</button>
-                    <label className="inline-flex items-center gap-1.5 px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-xs font-medium text-gray-600 dark:text-gray-400 hover:border-gray-300 cursor-pointer transition-all"><span>📥</span>Import CSV<input type="file" accept=".csv" onChange={importCSV} className="hidden" /></label>
+                    {canManage && <button onClick={openMovements} className="inline-flex items-center gap-1.5 px-3 py-2 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 border border-gray-200 dark:border-gray-600 rounded-lg text-xs font-bold text-gray-700 dark:text-gray-300 transition-all">📋 Movement Log</button>}
+                    {canManage && <label className="inline-flex items-center gap-1.5 px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-xs font-medium text-gray-600 dark:text-gray-400 hover:border-gray-300 cursor-pointer transition-all"><span>📥</span>Import CSV<input type="file" accept=".csv" onChange={importCSV} className="hidden" /></label>}
                     <button onClick={exportCSV} className="inline-flex items-center gap-1.5 px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-xs font-medium text-gray-600 dark:text-gray-400 hover:border-gray-300 transition-all">📤 Export</button>
-                    <button onClick={openAdd} className="inline-flex items-center gap-1.5 px-4 py-2 bg-gradient-to-r from-sea-500 to-sea-700 text-white rounded-lg text-sm font-semibold shadow-sm shadow-sea-500/20 hover:shadow-md transition-all">+ Add Product</button>
+                    {canManage && <button onClick={openAdd} className="inline-flex items-center gap-1.5 px-4 py-2 bg-gradient-to-r from-sea-500 to-sea-700 text-white rounded-lg text-sm font-semibold shadow-sm shadow-sea-500/20 hover:shadow-md transition-all">+ Add Product</button>}
                 </div>
             </div>
 
@@ -157,7 +185,7 @@ export default function Inventory() {
                                                 <td className="px-4 py-3 text-sm font-semibold text-gray-700 dark:text-gray-300">PKR {(p.selling_price || 0).toLocaleString()}</td>
                                                 <td className="px-4 py-3">{p.stock <= 0 ? <span className="px-2 py-0.5 bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 text-[10px] font-semibold rounded-full">Out</span> : p.stock <= 10 ? <span className="px-2 py-0.5 bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 text-[10px] font-semibold rounded-full">{p.stock}</span> : <span className="px-2 py-0.5 bg-sea-50 dark:bg-sea-900/20 text-sea-700 dark:text-sea-400 text-[10px] font-semibold rounded-full">{p.stock}</span>}</td>
                                                 <td className="px-4 py-3"><span className="text-[10px] font-mono text-gray-400">{p.barcode || '—'}</span></td>
-                                                <td className="px-4 py-3"><div className="flex gap-1"><button onClick={() => openEdit(p)} className="p-1.5 rounded-md hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors text-xs">✏️</button>{user?.role === 'admin' && <button onClick={() => setDeleteId(p.id)} className="p-1.5 rounded-md hover:bg-red-50 dark:hover:bg-red-900/20 text-gray-400 hover:text-red-500 transition-colors text-xs">🗑️</button>}</div></td>
+                                                <td className="px-4 py-3"><div className="flex gap-1">{canManage && <button onClick={() => openEdit(p)} className="p-1.5 rounded-md hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors text-xs">✏️</button>}{user?.role === 'admin' && <button onClick={() => setDeleteId(p.id)} className="p-1.5 rounded-md hover:bg-red-50 dark:hover:bg-red-900/20 text-gray-400 hover:text-red-500 transition-colors text-xs">🗑️</button>}</div></td>
                                             </tr>
                                         );
                                     })}

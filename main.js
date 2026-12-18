@@ -1,6 +1,7 @@
 const { app, BrowserWindow, ipcMain } = require('electron');
 const path = require('path');
 const { startServer } = require('./backend/server');
+const { closeDatabase } = require('./backend/database');
 
 let mainWindow;
 let splashWindow;
@@ -87,6 +88,9 @@ async function createWindow() {
         mainWindow = null;
     });
 
+    // Security: Prevent unauthorized popups / external navigations
+    mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+
     // Security: Block DevTools and Right-Click in Production
     if (!isDev) {
         mainWindow.webContents.on('devtools-opened', () => {
@@ -110,12 +114,30 @@ async function createWindow() {
 
 app.whenReady().then(createWindow);
 
-app.on('window-all-closed', () => {
+app.on('before-quit', () => {
+    try { closeDatabase(); } catch (e) { console.error('Error closing database:', e); }
     if (serverInstance) {
-        serverInstance.close();
+        try { serverInstance.close(); } catch { }
+    }
+});
+
+app.on('window-all-closed', () => {
+    try { closeDatabase(); } catch (e) { console.error('Error closing database:', e); }
+    if (serverInstance) {
+        try { serverInstance.close(); } catch { }
     }
     if (process.platform !== 'darwin') {
         app.quit();
+    }
+});
+
+// Auto-updater install trigger
+ipcMain.on('install-update', () => {
+    try {
+        const { autoUpdater } = require('electron-updater');
+        autoUpdater.quitAndInstall();
+    } catch (e) {
+        console.error('Failed to install update:', e.message);
     }
 });
 

@@ -116,7 +116,7 @@ export default function Dashboard() {
             {/* Stat cards style from Image 1 */}
             <div className="grid grid-cols-4 gap-4 mb-6">
                 <StatCard title="MONTH REVENUE" value={`PKR ${(data?.monthRevenue || 0).toLocaleString()}`} subtitle="Gross volume month" data={paddedWeekly} dataKey="revenue" color="#6366f1" />
-                <StatCard title="MONTH PROFIT" value={`PKR ${((data?.monthRevenue || 0) - (data?.monthExpenses || 0)).toLocaleString()}`} subtitle="Revenue minus Expenses" data={paddedWeekly} dataKey="revenue" color="#10b981" />
+                <StatCard title="MONTH NET PROFIT" value={`PKR ${(data?.monthNetProfit ?? ((data?.monthRevenue || 0) - (data?.monthCogs || 0) - (data?.monthExpenses || 0))).toLocaleString()}`} subtitle="Revenue − COGS − Expenses" data={paddedWeekly} dataKey="revenue" color="#10b981" />
                 <StatCard title="EXPIRING SOON" value={data?.expiringSoonCount || 0} subtitle="Items expiring in 60 days" color={data?.expiringSoonCount > 0 ? '#f43f5e' : '#f59e0b'} onClick={() => navigateToInventory('expiring')} />
                 <StatCard title="WARNING PRODUCTS" value={data?.lowStockCount || 0} subtitle="Items low on stock" color={data?.lowStockCount > 0 ? '#f43f5e' : '#f59e0b'} onClick={() => navigateToInventory('low_stock')} />
             </div>
@@ -128,7 +128,7 @@ export default function Dashboard() {
                     { icon: <Package size={28} strokeWidth={1.5} className="text-amber-500" />, label: 'Inventory', path: '/inventory' },
                     { icon: <UsersIcon size={28} strokeWidth={1.5} className="text-blue-500" />, label: 'Customers', path: '/customers' },
                     { icon: <Factory size={28} strokeWidth={1.5} className="text-purple-500" />, label: 'Suppliers', path: '/suppliers' },
-                    { icon: <Receipt size={28} strokeWidth={1.5} className="text-emerald-500" />, label: 'Purchases', path: '/purchases' },
+                    { icon: <Receipt size={28} strokeWidth={1.5} className="text-emerald-500" />, label: 'Purchases', path: '/finances' },
                     { icon: <BarChart3 size={28} strokeWidth={1.5} className="text-rose-500" />, label: 'Reports', path: '/reports' },
                 ].map(a => (
                     <button key={a.label} onClick={() => navigate(a.path)} className="flex flex-col items-center justify-center gap-2 py-4 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl text-center hover:border-sea-400 hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 group">
@@ -167,7 +167,7 @@ export default function Dashboard() {
                                     <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: COLORS[i % COLORS.length] }}></span>
                                     <span className="text-gray-600 dark:text-gray-300 font-medium truncate leading-tight">{p.product_name}</span>
                                 </div>
-                                <span className="font-bold text-gray-900 dark:text-white shrink-0">{((p.qty / data.topProducts.reduce((a, b) => a + b.qty, 0)) * 100).toFixed(1)}%</span>
+                                <span className="font-bold text-gray-900 dark:text-white shrink-0">{(() => { const sum = data.topProducts.reduce((a, b) => a + (b.qty || 0), 0); return sum > 0 ? ((p.qty / sum) * 100).toFixed(1) : '0.0'; })()}%</span>
                             </div>
                         ))}
                     </div>
